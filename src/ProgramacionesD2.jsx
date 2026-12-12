@@ -4,6 +4,7 @@ import { db } from './firebase';
 import {armarBorradorD2,escuelas,NOMBRES_DIAS,proyectarBorradorD2} from './modeloProgramacionesD2.mjs';
 import {prevalidarActivacionD2} from './prevalidacionActivacionD2.mjs';
 import {prepararPlanActivacionD2} from './planActivacionD2.mjs';
+import {ESTADOS_D2,verificarPasoD2} from './flujoAprobacionD2.mjs';
 
 const hoy=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const ST={campo:{width:'100%',boxSizing:'border-box',padding:'9px 10px',borderRadius:8,border:'1px solid #cbd5e1',fontSize:12,background:'#fff',color:'#1a2f4a'},tarjeta:{padding:16,background:'#fff',borderRadius:12,border:'1px solid #e2e8f0',marginBottom:12},rotulo:{display:'block',fontSize:11,fontWeight:700,color:'#5a7a9a',marginBottom:5}};
@@ -26,7 +27,10 @@ export default function ProgramacionesD2({actividades=[],tiendas=[],programacion
  const [mensaje,setMensaje]=useState('');
  const [mostrarPlan,setMostrarPlan]=useState(false);
  const [solicitandoId,setSolicitandoId]=useState('');
+ const [detalleRevisionId,setDetalleRevisionId]=useState('');
  const maestras=useMemo(()=>escuelas(tiendas),[tiendas]);
+ const nombreTiendaPorId=useMemo(()=>new Map(maestras.map(t=>[String(t.id),t.nombre])),[maestras]);
+ const solicitudes=useMemo(()=>programaciones.filter(p=>[ESTADOS_D2.REVISION,ESTADOS_D2.APROBADA,ESTADOS_D2.RECHAZADA,ESTADOS_D2.ACTIVA,ESTADOS_D2.FINALIZADA].includes(p.estado)),[programaciones]);
  const filtradas=useMemo(()=>maestras.filter(t=>(formato==='Todas'||t.formatoId===formato)&&(zona==='Todas'||String(t.zonaId)===zona)&&(`${t.nombre} ${t.codigoTienda||''}`).toUpperCase().includes(buscar.toUpperCase())),[maestras,formato,zona,buscar]);
  const act=actividades.find(a=>String(a.id)===actividadId);
  const borrador=useMemo(()=>armarBorradorD2({actividad:act,descripcion,inicio,fin,frecuencia,diasSemana:dias,fechas,horaCorte:hora,tiendasElegidas:seleccion,horasPorTienda:horas,puntos:Number(puntos)}),[act,descripcion,inicio,fin,frecuencia,dias,fechas,hora,seleccion,horas,puntos]);
@@ -137,13 +141,41 @@ export default function ProgramacionesD2({actividades=[],tiendas=[],programacion
       {plan.errores.map((e,i)=><div key={`bloq-${i}`} style={{color:'#b45309',fontSize:11,padding:'3px 0'}}>• {e}</div>)}
       {plan.avisos.map((a,i)=><div key={`adv-${i}`} style={{color:'#64748b',fontSize:11,padding:'3px 0'}}>• {a}</div>)}
       <div style={{fontWeight:750,fontSize:12,marginTop:10}}>Por tienda</div>
-      <div style={{maxHeight:200,overflowY:'auto',border:'1px solid #e2e8f0',borderRadius:8}}>{plan.porTienda.length?plan.porTienda.map(t=><div key={t.tiendaId} style={{padding:'7px 10px',fontSize:11,borderBottom:'1px solid #f1f5f9'}}>Tienda #{t.tiendaId}: <b>{t.obligaciones}</b> implementaciones · {t.puntosMaximos} puntos posibles · {t.primerDia} a {t.ultimoDia}</div>):<div style={{padding:10,fontSize:11}}>No hay obligaciones proyectadas.</div>}</div>
+      <div style={{maxHeight:200,overflowY:'auto',border:'1px solid #e2e8f0',borderRadius:8}}>{plan.porTienda.length?plan.porTienda.map(t=><div key={t.tiendaId} style={{padding:'7px 10px',fontSize:11,borderBottom:'1px solid #f1f5f9'}}>{nombreTiendaPorId.get(String(t.tiendaId))||`Tienda #${t.tiendaId}`}: <b>{t.obligaciones}</b> implementaciones · {t.puntosMaximos} puntos posibles · {t.primerDia} a {t.ultimoDia}</div>):<div style={{padding:10,fontSize:11}}>No hay obligaciones proyectadas.</div>}</div>
       <div style={{fontWeight:750,fontSize:12,marginTop:10}}>Por semana (S1–S5)</div>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:5}}>{plan.porSemana.map(t=><span key={t.periodo} style={{padding:'6px 9px',borderRadius:7,background:'#eeeafe',color:'#5943bd',fontSize:11}}>{t.periodo}: {t.obligaciones} · {t.puntosMaximos} pts</span>)}</div>
       <div style={{fontSize:11,fontWeight:750,marginTop:13}}>Requisitos pendientes para una activación real</div>
       {plan.controlRequerido.map((r,i)=><div key={i} style={{fontSize:11,color:'#64748b',padding:'2px 0'}}>• {r}</div>)}
     </div>}
   </div>
+   <div style={{...ST.tarjeta,borderLeft:'4px solid #2563eb'}}>
+     <div style={{fontSize:14,fontWeight:800,marginBottom:7}}>P7 · Control de aprobación (diagnóstico de solo lectura)</div>
+     <div style={{fontSize:11,color:'#64748b',lineHeight:1.6,marginBottom:10}}>Las solicitudes se muestran para revisión técnica. No se ejecutan aprobaciones, rechazos, activaciones ni escrituras. La identidad de esta pantalla no prueba autorización Firebase: es obligatorio verificar permisos en el servidor antes de habilitar decisiones reales.</div>
+     <div style={{display:'flex',flexWrap:'wrap',gap:12,fontSize:12,marginBottom:10}}>
+       <div><b>{solicitudes.filter(p=>p.estado===ESTADOS_D2.REVISION).length}</b><div style={{color:'#64748b',fontSize:10}}>En revisión</div></div>
+       <div><b>{solicitudes.filter(p=>p.estado===ESTADOS_D2.APROBADA).length}</b><div style={{color:'#64748b',fontSize:10}}>Aprobadas (histórico)</div></div>
+       <div><b>{solicitudes.filter(p=>p.estado===ESTADOS_D2.ACTIVA).length}</b><div style={{color:'#64748b',fontSize:10}}>Activas (histórico)</div></div>
+       <div><b>{solicitudes.filter(p=>p.estado===ESTADOS_D2.RECHAZADA).length}</b><div style={{color:'#64748b',fontSize:10}}>Rechazadas</div></div>
+     </div>
+     {solicitudes.filter(p=>p.estado===ESTADOS_D2.REVISION).slice(0,30).map(p=>{
+       const controles={prevalidacionOk:false,sinDuplicados:false,reglasServidorOk:false,transaccionAtomicaOk:false};
+       // Sin Firebase Authentication ni permiso verificado, no puede aprobarse desde este panel.
+       const evaluacion=verificarPasoD2({programacion:p,accion:'aprobar',actor:{id:String(usuarioId||''),puedeAprobar:false},fechaHora:new Date().toISOString(),controles});
+       const abierto=detalleRevisionId===String(p.id);
+       return <div key={p.id} style={{padding:'10px 0',borderTop:'1px solid #e2e8f0',fontSize:11}}>
+         <div style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:8}}>
+           <div style={{flex:'1 1 230px'}}><b>{p.actividadNombre||p.actividadId||'Actividad sin nombre'}</b> · {p.inicio} a {p.fin} · {(p.alcance?.tiendaIds||p.asignaciones||[]).length} asignaciones · <b style={{color:'#9a6700'}}>EN REVISIÓN</b></div>
+           <button type='button' onClick={()=>setDetalleRevisionId(abierto?'':String(p.id))} style={{padding:'7px 11px',background:'#eff6ff',color:'#1d4ed8',border:'1px solid #bfdbfe',borderRadius:8,cursor:'pointer',fontWeight:750}}>{abierto?'Ocultar bloqueos':'Ver controles P7'}</button>
+         </div>
+         {abierto&&<div style={{padding:'9px 12px',marginTop:9,background:'#fffbeb',borderRadius:8,color:'#92400e'}}>
+           <b>Decisión bloqueada hasta verificación de servidor</b>
+           {evaluacion.errores.map((e,i)=><div key={i} style={{paddingTop:4}}>• {e}</div>)}
+           <div style={{paddingTop:7}}>Al aprobar será necesario congelar una versión, registrar el actor autenticado y asegurar la operación en una transacción del servidor. Esta pantalla no modifica nada.</div>
+         </div>}
+       </div>;
+     })}
+     {!solicitudes.some(p=>p.estado===ESTADOS_D2.REVISION)&&<div style={{fontSize:11,color:'#64748b'}}>No hay solicitudes pendientes de revisión. El motor P7 está instalado pero no se han realizado aprobaciones.</div>}
+   </div>
    <div style={{...ST.tarjeta}}>
      <div style={{fontSize:13,fontWeight:800,marginBottom:10}}>Borradores y solicitudes ({programaciones.filter(p=>['borrador','en_revision'].includes(p.estado)).length})</div>
      {programaciones.filter(p=>['borrador','en_revision'].includes(p.estado)).slice(0,30).map(p=>{
